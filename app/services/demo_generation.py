@@ -11,6 +11,8 @@ Switch to HuggingFace mode by setting USE_HF_API=true in .env
 import httpx
 import time
 import random
+import os
+import uuid
 from pathlib import Path
 from urllib.parse import quote
 from PIL import Image
@@ -32,6 +34,8 @@ STYLE_MAP = {
 }
 
 NEGATIVE_TEMPLATE = "blurry, low quality, distorted, watermark, ugly, noisy"
+MAX_IMAGE_BYTES = 16 * 1024 * 1024
+MAX_IMAGE_PIXELS = 1024 * 1024
 
 
 class DemoGenerationService:
@@ -77,10 +81,27 @@ class DemoGenerationService:
         )
 
         # Save to disk
-        filename = f"gen_{actual_seed}_{int(time.time())}.png"
+        filename = f"gen_{uuid.uuid4().hex}.png"
         filepath = Path(settings.gallery_dir) / filename
-        img = Image.open(BytesIO(image_bytes))
-        img.save(filepath, "PNG")
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise ValueError("Image provider returned an oversized file")
+        try:
+            with Image.open(BytesIO(image_bytes)) as source:
+                source.verify()
+            with Image.open(BytesIO(image_bytes)) as source:
+                if source.format not in {"PNG", "JPEG", "WEBP"}:
+                    raise ValueError("Unsupported image format from provider")
+                if source.width * source.height > MAX_IMAGE_PIXELS:
+                    raise ValueError("Image provider returned oversized dimensions")
+                img = source.convert("RGB")
+                temporary = filepath.with_suffix(".tmp")
+                try:
+                    img.save(temporary, format="PNG")
+                    os.replace(temporary, filepath)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        except (OSError, SyntaxError) as exc:
+            raise ValueError("Image provider returned invalid image data") from exc
 
         return {
             "filename":        filename,
@@ -130,14 +151,19 @@ class DemoGenerationService:
         )
 
         async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-
-            content_type = resp.headers.get("content-type", "")
-            if "image" not in content_type:
-                raise ValueError(f"Unexpected response: {resp.text[:200]}")
-
-            return resp.content
+            async with client.stream("GET", url) as resp:
+                resp.raise_for_status()
+                content_type = resp.headers.get("content-type", "").split(";")[0].lower()
+                if content_type not in {"image/png", "image/jpeg", "image/webp"}:
+                    raise ValueError("Image provider did not return a supported image")
+                chunks = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > MAX_IMAGE_BYTES:
+                        raise ValueError("Image provider returned an oversized file")
+                    chunks.append(chunk)
+                return b"".join(chunks)
 
     async def validate_token(self) -> bool:
         """Always valid — no token needed for demo mode."""

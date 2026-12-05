@@ -92,7 +92,8 @@ async def generate_image(
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+        # Provider internals and upstream response bodies are not client errors.
+        raise HTTPException(status_code=502, detail="Image provider unavailable or returned an invalid response") from e
 
     # Save metadata to DB
     img_record = GeneratedImage(
@@ -108,9 +109,14 @@ async def generate_image(
         mode=result["mode"],
         generation_time=result["generation_time"],
     )
-    db.add(img_record)
-    await db.commit()
-    await db.refresh(img_record)
+    try:
+        db.add(img_record)
+        await db.commit()
+        await db.refresh(img_record)
+    except Exception:
+        await db.rollback()
+        (Path(settings.gallery_dir) / result["filename"]).unlink(missing_ok=True)
+        raise
 
     return _to_response(img_record)
 
