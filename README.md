@@ -1,6 +1,11 @@
 #  AI Image Generation Studio
 
-A production-grade, full-stack AI image generation platform powered by **Stable Diffusion** and **Flux** models 
+A full-stack AI image generation studio with a hosted image provider, gallery and prompt library.
+
+Generation depends on the configured external provider being available. The default
+demo provider is accessed over the network; the API validates returned image types,
+byte size and dimensions before saving. Repeated seeds create distinct files, and
+provider failures return a bounded error without exposing the upstream response.
 
 ![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)
@@ -23,7 +28,7 @@ A production-grade, full-stack AI image generation platform powered by **Stable 
 | 📊 **Dashboard** | Stats, health check, how-it-works explainer |
 | 🐳 **Docker** | One-command full stack deployment |
 | 📈 **Monitoring** | Prometheus metrics + Grafana dashboards |
-| 🧪 **Tests** | 5 pytest async tests with CI via GitHub Actions |
+| 🧪 **Tests** | Offline API and image-provider reliability tests in CI |
 
 
 ##  Sample Outputs
